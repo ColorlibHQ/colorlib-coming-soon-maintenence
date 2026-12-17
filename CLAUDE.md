@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-WordPress plugin: **Coming Soon and Maintenance by Colorlib** (v1.4.1). Displays a coming soon or maintenance mode page to visitors without editing rights, using one of 15 selectable templates. Content is configured in the WordPress Live Customizer; the plugin's own admin page (**Coming Soon** in the admin menu) holds the status with an on/off button, the client preview link and settings export/import. While the page is on, users who bypass it see a red status item in the admin bar (`ccsm_admin_bar_status()`).
+WordPress plugin: **Coming Soon and Maintenance by Colorlib** (v1.4.3). Displays a coming soon or maintenance mode page to visitors without editing rights, using one of 15 selectable templates. Content is configured in the WordPress Live Customizer; the plugin's own admin page (**Coming Soon** in the admin menu) holds the status with an on/off button, the client preview link and settings export/import. While the page is on, users who bypass it see a red status item in the admin bar (`ccsm_admin_bar_status()`).
 
 - **Requires:** WordPress 6.0+, PHP 7.4+
 - **Tested up to:** WordPress 7.2
@@ -31,29 +31,49 @@ grunt build-archive
 minified sibling automatically whenever one exists, so a release zip is minified
 and a git checkout is not.
 
-No SCSS pipeline — CSS is authored directly. No test suite exists.
+No SCSS pipeline — CSS is authored directly.
+
+Tests need a local WordPress: `tests/e2e/` drives a browser, `tests/security/` covers
+what a logged-out visitor can learn (`visitor.js`, real HTTP) and who may change what
+(`permissions.php`, `wp eval-file`). Run the security ones after touching any guard, also
+against the previous release: most of them must fail there. Prefer a real request over an
+in-process check for entry points; core loads no per-site plugins on `wp-activate.php`,
+for example, so a guard for it passes in-process and never runs.
 
 ## Architecture
 
 ### Request Flow
 
 1. `ccsm_template_redirect()` hooks `template_redirect` at **priority 0**. The priority is load-bearing: core registers `redirect_canonical` and the sitemap renderer on earlier-registered callbacks that `exit` first, so at the default priority 10 the guard never ran for `/?p=123` probes or `wp-sitemap*.xml`, and both leaked the site's content inventory. Register it at load time, not from inside an `init` callback.
-2. Sends `nocache_headers()`, plus `status_header(503)` and `Retry-After` in maintenance mode.
+2. Calls `ccsm_prevent_caching()`, then `status_header(503)` and `Retry-After` in maintenance mode or `status_header(200)` in coming soon mode. The explicit 200 matters: core has already answered 200 or 404 for the hidden query, so `/?p=123&s=some+words` was an oracle for post IDs and post text.
 3. Loads `includes/colorlib-template.php` as the HTML wrapper (doctype, head, body), then `exit()`s — the normal theme is never rendered.
 4. The wrapper fires `do_action('ccsm_header', $template)` (enqueues styles) and `do_action('ccsm_footer', $template)` before `</body>` (prints the script).
 5. Includes the selected template PHP from `templates/template_XX/template_XX.php`.
 
-`is_robots()` and `is_favicon()` deliberately return early so robots.txt keeps
-working — maintenance mode adds `Disallow: /` through the `robots_txt` filter.
+`is_robots()` and `is_favicon()` are answered first so robots.txt keeps working —
+maintenance mode adds `Disallow: /` through the `robots_txt` filter. For a locked-out
+visitor the branch fires core's action and **exits**: `robots` and `favicon` are public
+query variables, so `/?p=123&robots=1` would otherwise reach every later
+`template_redirect` callback, including core's `Link` headers with the post ID.
 
 **Who is locked out** is decided in one place, `ccsm_is_active_for_visitor()`. Every
 guard calls it so they cannot disagree. It requires the `edit_posts` capability
 (filter: `ccsm_bypass_capability`) rather than merely being logged in, and it honours
-the shareable preview cookie set by `?ccsm_bypass=<token>`.
+the shareable preview cookie set by `?ccsm_bypass=<token>`. The site counts as closed when
+it is switched on or when `ccsm_force_redirect` returns true (`ccsm_is_closed()`).
+
+**Preview visitors are logged out**, so caches would store the real page they see.
+`ccsm_prevent_preview_caching()` marks every response to a valid cookie uncacheable,
+REST included.
+
+**Capabilities in the Customizer.** Design settings use core's default
+(`edit_theme_options`). Activation, mode, noindex, Analytics and the subscribe URLs need
+`manage_options`, like the settings screen; custom CSS needs `edit_css` there and on import.
+Give a new setting a `capability` when it affects more than the look of the page.
 
 **Other front-end guards:**
 - `ccsm_rest_restrict()` (`rest_pre_dispatch`) returns `403 rest_forbidden`.
-- `ccsm_guard_front_doors()` (`init`, priority 0) closes what `template_redirect` cannot reach: XML sitemaps, XML-RPC (including the pingback methods), `wp-links-opml.php`, `wp-comments-post.php` (its redirect leaks any post's permalink by ID), `wp-trackback.php`, and logged-out `admin-ajax.php` / `admin-post.php` actions (allowlist filter: `ccsm_allowed_nopriv_actions`).
+- `ccsm_guard_front_doors()` (`init`, priority 0) closes what `template_redirect` cannot reach: XML sitemaps, XML-RPC (authenticated methods, plus core's login-free ones that touch content; other plugins' methods stay because Jetpack signs its own), headers that describe the hidden query (`ccsm_filter_headers()`), `wp-signup.php` on networks without registration, `wp-links-opml.php`, `wp-comments-post.php` (its redirect leaks any post's permalink by ID), `wp-trackback.php`, and logged-out `admin-ajax.php` / `admin-post.php` actions (allowlist filter: `ccsm_allowed_nopriv_actions`).
 - `wp-login.php` never reaches `template_redirect`, so it stays reachable with no special case.
 
 The activation toggle (`colorlib_coming_soon_activation`) is the master on/off switch — distinct from `colorlib_coming_soon_mode` (coming soon = 200, maintenance = 503) and from `colorlib_coming_soon_template_selection`, which only chooses *which* template renders.
@@ -124,12 +144,12 @@ All settings are stored in a single option: `ccsm_settings`. Keys follow the pat
 - `CCSM_URL` — plugin directory URL
 - `CCSM_PLUGIN_BASE` — plugin basename for hooks
 - `CCSM_FILE_` — main plugin file path (note the trailing underscore)
-- `CCSM_VERSION` — current version string (`1.4.2`); keep in sync with the plugin header, `readme.txt` `Stable tag`, and `package.json`
+- `CCSM_VERSION` — current version string (`1.4.3`); keep in sync with the plugin header, `readme.txt` `Stable tag`, and `package.json`
 
 ## Filters
 
 - `ccsm_skip_redirect` — skip the coming-soon redirect (e.g., for specific pages)
-- `ccsm_force_redirect` — force redirect even for logged-in users
+- `ccsm_force_redirect` — force the page for everybody, logged-in users included, even when the plugin's own switch is off. The other entry points then close for visitors; editors keep REST and wp-admin. While the switch is off it also runs on `init`, where conditional tags such as `is_page()` are still false
 - `ccsm_bypass_capability` — capability a logged-in user needs to see the real site (default `edit_posts`; return `read` for the pre-1.4.0 "any logged-in user" behaviour)
 - `ccsm_allowed_nopriv_actions` — array of `admin-ajax.php` / `admin-post.php` actions that stay reachable for logged-out visitors
 - `ccsm_retry_after` — seconds sent in the `Retry-After` header in maintenance mode (default 1 hour)
