@@ -262,12 +262,43 @@ function ccsm_maybe_grant_bypass() {
 		return;
 	}
 
+	nocache_headers();
 	setcookie( 'ccsm_bypass', $token, time() + WEEK_IN_SECONDS, COOKIEPATH ? COOKIEPATH : '/', COOKIE_DOMAIN, is_ssl(), true );
 
 	wp_safe_redirect( remove_query_arg( 'ccsm_bypass' ) );
 	exit;
 }
 add_action( 'init', 'ccsm_maybe_grant_bypass', 1 );
+
+/**
+ * Keep what a preview link unlocks out of shared caches.
+ *
+ * Its holders are logged out, so a page cache or CDN would store the real
+ * page (or REST response) they get and serve it to every other visitor.
+ */
+function ccsm_prevent_preview_caching() {
+	if ( ! ccsm_is_closed() || ! ccsm_has_bypass_cookie() ) {
+		return;
+	}
+
+	ccsm_prevent_caching();
+	add_filter( 'rest_send_nocache_headers', '__return_true' );
+}
+add_action( 'init', 'ccsm_prevent_preview_caching', 0 );
+
+/**
+ * Tell every cache not to store this response.
+ *
+ * The headers cover proxies and CDNs; page cache plugins (WP Super Cache,
+ * W3 Total Cache, LiteSpeed and others) look for the constant instead.
+ */
+function ccsm_prevent_caching() {
+	nocache_headers();
+
+	if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+		define( 'DONOTCACHEPAGE', true ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- name fixed by the cache plugins that read it.
+	}
+}
 
 /**
  * Return the configured display mode: 'coming_soon' (HTTP 200) or 'maintenance' (HTTP 503).
@@ -459,13 +490,8 @@ function ccsm_template_redirect() {
         if ($force || !$skip) {
 
             // Never let a page cache or CDN keep serving the placeholder after
-            // the site reopens. The headers cover proxies and CDNs; page cache
-            // plugins (WP Super Cache, W3 Total Cache, LiteSpeed and others)
-            // look for the constant instead.
-            nocache_headers();
-            if ( ! defined( 'DONOTCACHEPAGE' ) ) {
-                define( 'DONOTCACHEPAGE', true ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- name fixed by the cache plugins that read it.
-            }
+            // the site reopens.
+            ccsm_prevent_caching();
 
             // A maintenance window is a temporary outage: 503 + Retry-After keeps
             // search engines from treating the placeholder as the site's content.
