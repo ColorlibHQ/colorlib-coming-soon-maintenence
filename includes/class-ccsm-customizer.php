@@ -32,7 +32,7 @@ class CCSM_Customizer {
 
 		if ( 'toggle_activation' === $action ) {
 			$options = wp_parse_args( (array) get_option( 'ccsm_settings', array() ), ccsm_defaults() );
-			$turn_on = '1' !== $options['colorlib_coming_soon_activation'];
+			$turn_on = ! ccsm_is_enabled();
 
 			$options['colorlib_coming_soon_activation'] = $turn_on ? '1' : '';
 			update_option( 'ccsm_settings', $options );
@@ -636,8 +636,7 @@ class CCSM_Customizer {
 			admin_url( 'customize.php' )
 		);
 
-		$options = ccsm_get_options();
-		$active  = '1' === $options['colorlib_coming_soon_activation'];
+		$active  = ccsm_is_enabled();
 		$mode    = ccsm_get_mode();
 		$notice  = isset( $_GET['ccsm_notice'] ) ? sanitize_text_field( wp_unslash( $_GET['ccsm_notice'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 
