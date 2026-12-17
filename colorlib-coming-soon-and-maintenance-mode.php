@@ -124,6 +124,19 @@ function ccsm_is_enabled() {
 }
 
 /**
+ * Whether the site is closed: switched on in the settings, or forced by code.
+ *
+ * ccsm_force_redirect used to be read only by the template redirect, so a site
+ * that closed itself with the filter alone kept its REST API, XML-RPC and
+ * comment endpoints open.
+ *
+ * @return bool
+ */
+function ccsm_is_closed() {
+	return ccsm_is_enabled() || (bool) apply_filters( 'ccsm_force_redirect', false );
+}
+
+/**
  * Whether the coming soon page should replace the site for the current visitor.
  *
  * This is the single source of truth for every guard in the plugin (the
@@ -133,7 +146,7 @@ function ccsm_is_enabled() {
  * @return bool
  */
 function ccsm_is_active_for_visitor() {
-	if ( ! ccsm_is_enabled() ) {
+	if ( ! ccsm_is_closed() ) {
 		return false;
 	}
 
