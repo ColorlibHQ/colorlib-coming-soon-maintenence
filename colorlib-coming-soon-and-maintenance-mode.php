@@ -3,7 +3,7 @@
 * Plugin Name: Coming Soon & Maintenance Mode by Colorlib
 * Plugin URI: https://colorlib.com/
 * Description: Colorlib Coming Soon and Maintenance is a responsive coming soon WordPress plugin that comes with well designed coming soon page and lots of useful features including customization via Live Customizer, MailChimp integration, custom forms, and more.
-* Version: 1.4.2
+* Version: 1.4.3
 * Author: Colorlib
 * Author URI: https://colorlib.com/
 * Requires at least: 6.0
@@ -39,7 +39,7 @@ define( 'CCSM_PATH', plugin_dir_path( __FILE__ ) );
 define( 'CCSM_URL', plugin_dir_url( __FILE__ ) );
 define( 'CCSM_PLUGIN_BASE', plugin_basename( __FILE__ ) );
 define( 'CCSM_FILE_', __FILE__ );
-define( 'CCSM_VERSION', '1.4.2' );
+define( 'CCSM_VERSION', '1.4.3' );
 
 // PHP version check
 if ( version_compare( PHP_VERSION, '7.4', '<' ) ) {
@@ -124,6 +124,19 @@ function ccsm_is_enabled() {
 }
 
 /**
+ * Whether the site is closed: switched on in the settings, or forced by code.
+ *
+ * ccsm_force_redirect used to be read only by the template redirect, so a site
+ * that closed itself with the filter alone kept its REST API, XML-RPC and
+ * comment endpoints open.
+ *
+ * @return bool
+ */
+function ccsm_is_closed() {
+	return ccsm_is_enabled() || (bool) apply_filters( 'ccsm_force_redirect', false );
+}
+
+/**
  * Whether the coming soon page should replace the site for the current visitor.
  *
  * This is the single source of truth for every guard in the plugin (the
@@ -133,7 +146,7 @@ function ccsm_is_enabled() {
  * @return bool
  */
 function ccsm_is_active_for_visitor() {
-	if ( ! ccsm_is_enabled() ) {
+	if ( ! ccsm_is_closed() ) {
 		return false;
 	}
 
@@ -249,12 +262,43 @@ function ccsm_maybe_grant_bypass() {
 		return;
 	}
 
+	nocache_headers();
 	setcookie( 'ccsm_bypass', $token, time() + WEEK_IN_SECONDS, COOKIEPATH ? COOKIEPATH : '/', COOKIE_DOMAIN, is_ssl(), true );
 
 	wp_safe_redirect( remove_query_arg( 'ccsm_bypass' ) );
 	exit;
 }
 add_action( 'init', 'ccsm_maybe_grant_bypass', 1 );
+
+/**
+ * Keep what a preview link unlocks out of shared caches.
+ *
+ * Its holders are logged out, so a page cache or CDN would store the real
+ * page (or REST response) they get and serve it to every other visitor.
+ */
+function ccsm_prevent_preview_caching() {
+	if ( ! ccsm_is_closed() || ! ccsm_has_bypass_cookie() ) {
+		return;
+	}
+
+	ccsm_prevent_caching();
+	add_filter( 'rest_send_nocache_headers', '__return_true' );
+}
+add_action( 'init', 'ccsm_prevent_preview_caching', 0 );
+
+/**
+ * Tell every cache not to store this response.
+ *
+ * The headers cover proxies and CDNs; page cache plugins (WP Super Cache,
+ * W3 Total Cache, LiteSpeed and others) look for the constant instead.
+ */
+function ccsm_prevent_caching() {
+	nocache_headers();
+
+	if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+		define( 'DONOTCACHEPAGE', true ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- name fixed by the cache plugins that read it.
+	}
+}
 
 /**
  * Return the configured display mode: 'coming_soon' (HTTP 200) or 'maintenance' (HTTP 503).
@@ -290,6 +334,11 @@ function ccsm_guard_front_doors() {
 	add_filter( 'xmlrpc_enabled', '__return_false' );
 	add_filter( 'xmlrpc_methods', 'ccsm_filter_xmlrpc_methods' );
 
+	// Core picks these headers, and the 304 answer for a feed, from the content
+	// that was asked for, before template_redirect replaces it.
+	add_filter( 'wp_headers', 'ccsm_filter_headers' );
+	unset( $_SERVER['HTTP_IF_NONE_MATCH'], $_SERVER['HTTP_IF_MODIFIED_SINCE'] );
+
 	// wp-links-opml.php prints the blogroll and the WordPress version.
 	// wp-comments-post.php accepts a comment on any post ID and answers with a
 	// redirect to that post's permalink, so it both collects spam and
@@ -297,7 +346,22 @@ function ccsm_guard_front_doors() {
 	// accepts pings the same way.
 	$closed_files = array( 'wp-links-opml.php', 'wp-comments-post.php', 'wp-trackback.php' );
 
-	if ( isset( $GLOBALS['pagenow'] ) && in_array( $GLOBALS['pagenow'], $closed_files, true ) ) {
+	// wp-signup.php prints the theme's header and footer without reaching
+	// template_redirect. A network that takes registrations still needs it.
+	// wp-activate.php does the same, but core loads no per-site plugins there.
+	if ( is_multisite() && 'none' === get_site_option( 'registration', 'none' ) ) {
+		$closed_files[] = 'wp-signup.php';
+	}
+
+	// $pagenow is parsed from PHP_SELF, which on some servers also holds
+	// whatever the visitor typed after the file name. SCRIPT_FILENAME is the
+	// file that is really running.
+	$running = array(
+		isset( $GLOBALS['pagenow'] ) ? $GLOBALS['pagenow'] : '',
+		isset( $_SERVER['SCRIPT_FILENAME'] ) ? strtolower( basename( sanitize_text_field( wp_unslash( $_SERVER['SCRIPT_FILENAME'] ) ) ) ) : '',
+	);
+
+	if ( array_intersect( $running, $closed_files ) ) {
 		ccsm_deny_request();
 	}
 
@@ -307,15 +371,31 @@ function ccsm_guard_front_doors() {
 }
 
 /**
- * Remove the pingback XML-RPC methods while the site is closed.
+ * Remove core's XML-RPC methods that read or write content without a login.
+ *
+ * mt.getTrackbackPings tells which post IDs exist and returns the sender's IP
+ * address. Methods of other plugins stay: Jetpack, for one, signs its own
+ * requests and would lose its connection.
  *
  * @param array $methods Registered XML-RPC methods.
  * @return array
  */
 function ccsm_filter_xmlrpc_methods( $methods ) {
-	unset( $methods['pingback.ping'], $methods['pingback.extensions.getPingbacks'] );
+	unset( $methods['pingback.ping'], $methods['pingback.extensions.getPingbacks'], $methods['mt.getTrackbackPings'] );
 
 	return $methods;
+}
+
+/**
+ * Drop the response headers that describe the hidden content.
+ *
+ * @param array $headers Headers core is about to send.
+ * @return array
+ */
+function ccsm_filter_headers( $headers ) {
+	unset( $headers['X-Pingback'], $headers['Last-Modified'], $headers['ETag'] );
+
+	return $headers;
 }
 
 /**
@@ -425,8 +505,14 @@ add_action( 'admin_enqueue_scripts', 'ccsm_admin_bar_style' );
 function ccsm_template_redirect() {
 
     // robots.txt and favicon.ico have to keep working: crawlers need the former
-    // to read the Disallow rules added while the site is closed.
+    // to read the Disallow rules added while the site is closed. Both are also
+    // plain query variables, so any address can ask for them (/?p=123&robots=1):
+    // answer and stop here, before core and other plugins act on that post.
     if ( is_robots() || is_favicon() ) {
+        if ( ccsm_is_active_for_visitor() ) {
+            do_action( is_robots() ? 'do_robots' : 'do_favicon' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core hooks, fired as template-loader.php does.
+            exit;
+        }
         return;
     }
 
@@ -446,13 +532,8 @@ function ccsm_template_redirect() {
         if ($force || !$skip) {
 
             // Never let a page cache or CDN keep serving the placeholder after
-            // the site reopens. The headers cover proxies and CDNs; page cache
-            // plugins (WP Super Cache, W3 Total Cache, LiteSpeed and others)
-            // look for the constant instead.
-            nocache_headers();
-            if ( ! defined( 'DONOTCACHEPAGE' ) ) {
-                define( 'DONOTCACHEPAGE', true ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- name fixed by the cache plugins that read it.
-            }
+            // the site reopens.
+            ccsm_prevent_caching();
 
             // A maintenance window is a temporary outage: 503 + Retry-After keeps
             // search engines from treating the placeholder as the site's content.
@@ -465,6 +546,11 @@ function ccsm_template_redirect() {
                  * @param int $seconds Defaults to one hour.
                  */
                 header( 'Retry-After: ' . (int) apply_filters( 'ccsm_retry_after', HOUR_IN_SECONDS ) );
+            } else {
+                // Core already answered 200 or 404 for the hidden page. Left as is,
+                // that tells visitors which posts exist and, with ?p=123&s=words,
+                // what they say.
+                status_header( 200 );
             }
 
             $file = plugin_dir_path(__FILE__) . 'includes/colorlib-template.php'; //get path of our coming soon display page and redirecting

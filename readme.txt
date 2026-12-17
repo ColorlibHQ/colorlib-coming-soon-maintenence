@@ -4,7 +4,7 @@ Tags: coming soon, maintenance mode, under construction, countdown timer, landin
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.4.2
+Stable tag: 1.4.3
 License: GPLv3 or later
 License URI: http://www.gnu.org/licenses/gpl-3.0.html
 
@@ -112,7 +112,7 @@ Go to Coming Soon (in the WordPress admin menu) > General and enter your Google 
 
 = Does the plugin work with caching plugins? =
 
-The coming soon page is sent with no-cache headers and tells caching plugins (WP Super Cache, W3 Total Cache, LiteSpeed Cache and others) not to store it, so it will not linger after you reopen the site. Pages your cache stored before you turned the coming soon page on can still be served, so clear your cache whenever you turn it on or off.
+The coming soon page is sent with no-cache headers and tells caching plugins (WP Super Cache, W3 Total Cache, LiteSpeed Cache and others) not to store it, so it will not linger after you reopen the site. Pages your cache stored before you turned the coming soon page on can still be served, so clear your cache whenever you turn it on or off. Pages opened with the client preview link are not stored either.
 
 = Can I allow specific pages to bypass the coming soon page? =
 
@@ -161,6 +161,19 @@ Yes. All 15 coming soon page templates are fully responsive and work on desktops
 15. Template 15 — City skyline with purple overlay, countdown timer, and social icons
 
 == Changelog ==
+
+= 1.4.3 - 17.12.2026 =
+Security: In coming soon mode, the answer to certain addresses told visitors whether a post exists and whether it contains a given phrase. Every address now gets the same answer
+Security: Adding robots=1 or favicon=1 to an address skipped the coming soon page and revealed post IDs
+Security: Pages and REST responses opened with the client preview link could be stored by a page cache or CDN and shown to everyone
+Security: The settings that open or close the site, and those for the search engine tag, Google Analytics and the subscribe form, now need the manage_options capability in the Customizer too. Users who may only edit the theme can still change the design
+Security: Custom CSS now needs the same permission as WordPress's Additional CSS (edit_css). On multisite only super admins have it. CSS that is already saved stays, and imports without the permission skip it
+Security: XML-RPC no longer lists the trackbacks of a post while the site is closed
+Security: A site closed with the ccsm_force_redirect filter alone now also closes its REST API, XML-RPC, comments and logged-out admin-ajax actions
+Security: On multisite networks without registration, wp-signup.php no longer shows the theme while the main site is closed
+Security: The comment and trackback endpoints can no longer be reached through an altered address on some servers
+Fixed: The settings screen said the page was on, although it was off, when a site had no stored setting yet (for example after network activation)
+Changed: The coming soon page now answers HTTP 200 for every address. Addresses that do not exist used to get a 404
 
 = 1.4.2 - 26.11.2026 =
 Compatibility: Tested up to WordPress 7.2 and PHP 8.6
@@ -319,6 +332,9 @@ Fixed: Double dots on template 15 ( https://github.com/ColorlibHQ/colorlib-comin
 * Initial release
 
 == Upgrade Notice ==
+
+= 1.4.3 =
+Security release. Closes ways to find out about hidden posts while the coming soon page is on, keeps client previews out of page caches, and limits the main settings to administrators. Clear your page cache after updating if you share preview links.
 
 = 1.4.0 =
 Important security release. Fixes leaks that exposed your post URLs and usernames through XML sitemaps and redirects while the coming soon page was active. Also adds maintenance mode with a proper 503 status, a shareable client preview link, and large accessibility and performance improvements.

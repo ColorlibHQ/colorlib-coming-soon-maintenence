@@ -32,7 +32,7 @@ class CCSM_Customizer {
 
 		if ( 'toggle_activation' === $action ) {
 			$options = wp_parse_args( (array) get_option( 'ccsm_settings', array() ), ccsm_defaults() );
-			$turn_on = '1' !== $options['colorlib_coming_soon_activation'];
+			$turn_on = ! ccsm_is_enabled();
 
 			$options['colorlib_coming_soon_activation'] = $turn_on ? '1' : '';
 			update_option( 'ccsm_settings', $options );
@@ -67,8 +67,22 @@ class CCSM_Customizer {
 
 				if ( $clean ) {
 					$existing = get_option( 'ccsm_settings' );
-					update_option( 'ccsm_settings', array_merge( is_array( $existing ) ? $existing : array(), $clean ) );
-					$notice = 'imported';
+					$existing = is_array( $existing ) ? $existing : array();
+					$notice   = 'imported';
+
+					// Same rule as in the Customizer: without edit_css the site
+					// keeps the custom CSS it has.
+					$css_key = 'colorlib_coming_soon_page_custom_css';
+					if ( isset( $clean[ $css_key ] ) && ! current_user_can( 'edit_css' ) ) {
+						$saved_css = isset( $existing[ $css_key ] ) ? $existing[ $css_key ] : '';
+
+						if ( $clean[ $css_key ] !== $saved_css ) {
+							$notice = 'imported_no_css';
+						}
+						unset( $clean[ $css_key ] );
+					}
+
+					update_option( 'ccsm_settings', array_merge( $existing, $clean ) );
 				}
 			}
 		}
@@ -146,9 +160,17 @@ class CCSM_Customizer {
 		// page itself did not render.
 		$defaults = ccsm_defaults();
 
+		/*
+		 * The settings screen needs manage_options. Anyone who may edit the
+		 * theme can change how the page looks, but the settings that open or
+		 * close the site, or decide where visitors' data goes, need it here too.
+		 */
+
 		/* Setting - Coming Soon - Activation */
 		$wp_customize->add_setting( 'ccsm_settings[colorlib_coming_soon_activation]', array(
-			'default'           => $defaults['colorlib_coming_soon_activation'],
+			// Not the default for new installs: without a stored value the page is off.
+			'default'           => '',
+			'capability'        => 'manage_options',
 			'sanitize_callback' => 'ccsm_sanitize_checkbox',
 			'type'              => 'option',
 		) );
@@ -164,6 +186,7 @@ class CCSM_Customizer {
 		/* Setting - Coming Soon - Mode */
 		$wp_customize->add_setting( 'ccsm_settings[colorlib_coming_soon_mode]', array(
 			'default'           => $defaults['colorlib_coming_soon_mode'],
+			'capability'        => 'manage_options',
 			'sanitize_callback' => 'ccsm_sanitize_mode',
 			'type'              => 'option',
 		) );
@@ -185,6 +208,7 @@ class CCSM_Customizer {
 		/* Setting - Coming Soon - Discourage search engines */
 		$wp_customize->add_setting( 'ccsm_settings[colorlib_coming_soon_noindex]', array(
 			'default'           => $defaults['colorlib_coming_soon_noindex'],
+			'capability'        => 'manage_options',
 			'sanitize_callback' => 'ccsm_sanitize_checkbox',
 			'type'              => 'option',
 		) );
@@ -216,6 +240,7 @@ class CCSM_Customizer {
 
 		/* Setting - Coming Soon - Custom CSS */
 		$wp_customize->add_setting( 'ccsm_settings[colorlib_coming_soon_page_custom_css]', array(
+			'capability'        => 'edit_css',
 			'sanitize_callback' => 'ccsm_sanitize_css',
 			'type'              => 'option'
 		) );
@@ -383,6 +408,7 @@ class CCSM_Customizer {
 		/* Setting - Coming Soon - Google Analytics */
 
 		$wp_customize->add_setting( 'ccsm_settings[colorlib_coming_soon_google_analytics_id]', array(
+				'capability'        => 'manage_options',
 				'sanitize_callback' => 'ccsm_sanitize_google_analytics',
 				'type'              => 'option'
 				
@@ -437,6 +463,7 @@ class CCSM_Customizer {
 
 		/* Setting - Coming Soon - Subscribe Form URL */
 		$wp_customize->add_setting( 'ccsm_settings[colorlib_coming_soon_subscribe_form_url]', array(
+			'capability'        => 'manage_options',
 			'sanitize_callback' => 'esc_url_raw',
 			'type'              => 'option'
 		) );
@@ -454,6 +481,7 @@ class CCSM_Customizer {
 
 		/* Setting - Coming Soon - Subscribe Form Other */
 		$wp_customize->add_setting( 'ccsm_settings[colorlib_coming_soon_subscribe_form_other]', array(
+			'capability'        => 'manage_options',
 			'sanitize_callback' => 'esc_url_raw',
 			'type'              => 'option'
 		) );
@@ -608,17 +636,17 @@ class CCSM_Customizer {
 			admin_url( 'customize.php' )
 		);
 
-		$options = ccsm_get_options();
-		$active  = '1' === $options['colorlib_coming_soon_activation'];
+		$active  = ccsm_is_enabled();
 		$mode    = ccsm_get_mode();
 		$notice  = isset( $_GET['ccsm_notice'] ) ? sanitize_text_field( wp_unslash( $_GET['ccsm_notice'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 
 		$messages = array(
-			'imported'      => array( 'success', __( 'Settings imported.', 'colorlib-coming-soon-maintenance' ) ),
-			'import_failed' => array( 'error', __( 'Could not import those settings. Paste the exact JSON produced by Export.', 'colorlib-coming-soon-maintenance' ) ),
-			'token'         => array( 'success', __( 'A new preview link was generated. The previous one no longer works.', 'colorlib-coming-soon-maintenance' ) ),
-			'activated'     => array( 'success', __( 'The coming soon page is on. If you use a page cache, clear it so visitors get the new page.', 'colorlib-coming-soon-maintenance' ) ),
-			'deactivated'   => array( 'success', __( 'The coming soon page is off. If you use a page cache, clear it so visitors get your site.', 'colorlib-coming-soon-maintenance' ) ),
+			'imported'        => array( 'success', __( 'Settings imported.', 'colorlib-coming-soon-maintenance' ) ),
+			'imported_no_css' => array( 'warning', __( 'Settings imported, except the custom CSS: your account is not allowed to add custom CSS to this site.', 'colorlib-coming-soon-maintenance' ) ),
+			'import_failed'   => array( 'error', __( 'Could not import those settings. Paste the exact JSON produced by Export.', 'colorlib-coming-soon-maintenance' ) ),
+			'token'           => array( 'success', __( 'A new preview link was generated. The previous one no longer works.', 'colorlib-coming-soon-maintenance' ) ),
+			'activated'       => array( 'success', __( 'The coming soon page is on. If you use a page cache, clear it so visitors get the new page.', 'colorlib-coming-soon-maintenance' ) ),
+			'deactivated'     => array( 'success', __( 'The coming soon page is off. If you use a page cache, clear it so visitors get your site.', 'colorlib-coming-soon-maintenance' ) ),
 		);
 		?>
 		<div class="wrap">
