@@ -87,6 +87,18 @@ try {
 	$ccsm_check( 'custom CSS needs edit_css', $ccsm_can( $ccsm_admin, 'page_custom_css' ) && ! $ccsm_can( $ccsm_no_css, 'page_custom_css' ) );
 	$ccsm_check( 'the design stays open to theme editors', $ccsm_can( $ccsm_designer, 'template_selection' ) && $ccsm_can( $ccsm_designer, 'page_heading' ) && $ccsm_can( $ccsm_designer, 'plugin_logo' ) );
 
+	/* ---- Rich text reaches the Customizer as it is stored ---- */
+	$ccsm_text = '<strong>Fish &amp; chips</strong> &lt;em data-marker="1"&gt;text&lt;/em&gt; &amp;lt;';
+	foreach ( array( 'page_heading', 'page_content', 'page_footer' ) as $ccsm_key ) {
+		$ccsm_set( array( "colorlib_coming_soon_$ccsm_key" => $ccsm_text ) );
+		WP_Customize_Setting::reset_aggregated_multidimensionals(); // Core keeps the option it read first.
+		$ccsm_fresh = new WP_Customize_Manager();
+		( new CCSM_Customizer() )->ccsm_panels_initialize( $ccsm_fresh );
+		( new CCSM_Customizer() )->ccsm_customizer_controls( $ccsm_fresh );
+		$ccsm_js = $ccsm_fresh->get_setting( "ccsm_settings[colorlib_coming_soon_$ccsm_key]" )->js_value();
+		$ccsm_check( "$ccsm_key: the editor gets the saved value unchanged", $ccsm_text === $ccsm_js, $ccsm_js );
+	}
+
 	/* ---- Import ---- */
 	$ccsm_import = static function ( $user, $data ) use ( $ccsm_try ) {
 		wp_set_current_user( $user );
