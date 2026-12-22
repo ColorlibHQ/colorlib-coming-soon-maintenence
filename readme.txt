@@ -4,7 +4,7 @@ Tags: coming soon, maintenance mode, under construction, countdown timer, landin
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.4.3
+Stable tag: 1.4.4
 License: GPLv3 or later
 License URI: http://www.gnu.org/licenses/gpl-3.0.html
 
@@ -161,6 +161,9 @@ Yes. All 15 coming soon page templates are fully responsive and work on desktops
 15. Template 15 — City skyline with purple overlay, countdown timer, and social icons
 
 == Changelog ==
+
+= 1.4.4 - 21.12.2026 =
+Security: Heading, content and footer text that contains something like "&lt;b&gt;" came back as real HTML when the Customizer was opened again. It now stays text
 
 = 1.4.3 - 17.12.2026 =
 Security: In coming soon mode, the answer to certain addresses told visitors whether a post exists and whether it contains a given phrase. Every address now gets the same answer
@@ -332,6 +335,9 @@ Fixed: Double dots on template 15 ( https://github.com/ColorlibHQ/colorlib-comin
 * Initial release
 
 == Upgrade Notice ==
+
+= 1.4.4 =
+Small security hardening: text you typed that looks like HTML stays text when the Customizer opens it again.
 
 = 1.4.3 =
 Security release. Closes ways to find out about hidden posts while the coming soon page is on, keeps client previews out of page caches, and limits the main settings to administrators. Clear your page cache after updating if you share preview links.

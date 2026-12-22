@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-WordPress plugin: **Coming Soon and Maintenance by Colorlib** (v1.4.3). Displays a coming soon or maintenance mode page to visitors without editing rights, using one of 15 selectable templates. Content is configured in the WordPress Live Customizer; the plugin's own admin page (**Coming Soon** in the admin menu) holds the status with an on/off button, the client preview link and settings export/import. While the page is on, users who bypass it see a red status item in the admin bar (`ccsm_admin_bar_status()`).
+WordPress plugin: **Coming Soon and Maintenance by Colorlib** (v1.4.4). Displays a coming soon or maintenance mode page to visitors without editing rights, using one of 15 selectable templates. Content is configured in the WordPress Live Customizer; the plugin's own admin page (**Coming Soon** in the admin menu) holds the status with an on/off button, the client preview link and settings export/import. While the page is on, users who bypass it see a red status item in the admin bar (`ccsm_admin_bar_status()`).
 
 - **Requires:** WordPress 6.0+, PHP 7.4+
 - **Tested up to:** WordPress 7.2
@@ -144,7 +144,7 @@ All settings are stored in a single option: `ccsm_settings`. Keys follow the pat
 - `CCSM_URL` — plugin directory URL
 - `CCSM_PLUGIN_BASE` — plugin basename for hooks
 - `CCSM_FILE_` — main plugin file path (note the trailing underscore)
-- `CCSM_VERSION` — current version string (`1.4.3`); keep in sync with the plugin header, `readme.txt` `Stable tag`, and `package.json`
+- `CCSM_VERSION` — current version string (`1.4.4`); keep in sync with the plugin header, `readme.txt` `Stable tag`, and `package.json`
 
 ## Filters
 

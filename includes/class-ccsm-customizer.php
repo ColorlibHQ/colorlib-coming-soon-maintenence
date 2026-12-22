@@ -374,10 +374,11 @@ class CCSM_Customizer {
 
 		/* Setting - Coming Soon - Page Heading */
 		$wp_customize->add_setting( 'ccsm_settings[colorlib_coming_soon_page_heading]', array(
-			'default'           => $defaults['colorlib_coming_soon_page_heading'],
-			'sanitize_callback' => 'ccsm_sanitize_text',
-			'transport'         => 'postMessage',
-			'type'              => 'option'
+			'default'              => $defaults['colorlib_coming_soon_page_heading'],
+			'sanitize_callback'    => 'ccsm_sanitize_text',
+			'sanitize_js_callback' => 'ccsm_html_for_js',
+			'transport'            => 'postMessage',
+			'type'                 => 'option'
 		) );
 
 		$wp_customize->add_control( new CCSM_Control_Text_Editor( $wp_customize, 'ccsm_settings[colorlib_coming_soon_page_heading]', array(
@@ -391,10 +392,11 @@ class CCSM_Customizer {
 
 		/* Setting - Coming Soon - Page Content */
 		$wp_customize->add_setting( 'ccsm_settings[colorlib_coming_soon_page_content]', array(
-			'default'           => $defaults['colorlib_coming_soon_page_content'],
-			'sanitize_callback' => 'ccsm_sanitize_text',
-			'transport'         => 'postMessage',
-			'type'              => 'option'
+			'default'              => $defaults['colorlib_coming_soon_page_content'],
+			'sanitize_callback'    => 'ccsm_sanitize_text',
+			'sanitize_js_callback' => 'ccsm_html_for_js',
+			'transport'            => 'postMessage',
+			'type'                 => 'option'
 		) );
 
 		$wp_customize->add_control( new CCSM_Control_Text_Editor( $wp_customize, 'ccsm_settings[colorlib_coming_soon_page_content]', array(
@@ -428,10 +430,11 @@ class CCSM_Customizer {
 
 		/* Setting - Coming Soon - Page Footers */
 		$wp_customize->add_setting( 'ccsm_settings[colorlib_coming_soon_page_footer]', array(
-			'default'           => $defaults['colorlib_coming_soon_page_footer'],
-			'sanitize_callback' => 'ccsm_sanitize_text',
-			'transport'         => 'postMessage',
-			'type'              => 'option'
+			'default'              => $defaults['colorlib_coming_soon_page_footer'],
+			'sanitize_callback'    => 'ccsm_sanitize_text',
+			'sanitize_js_callback' => 'ccsm_html_for_js',
+			'transport'            => 'postMessage',
+			'type'                 => 'option'
 		) );
 
 		$wp_customize->add_control( new CCSM_Control_Text_Editor( $wp_customize, 'ccsm_settings[colorlib_coming_soon_page_footer]', array(
@@ -762,6 +765,21 @@ new CCSM_Customizer();
 
 function ccsm_sanitize_text( $input ) {
 	return wp_kses_post( force_balance_tags( $input ) );
+}
+
+/**
+ * Hand saved rich text to the Customizer exactly as it is stored.
+ *
+ * WP_Customize_Setting::js_value() runs html_entity_decode() on every string.
+ * For a value that is HTML this is wrong: text saved as "&lt;b&gt;" arrives as a
+ * real tag, in the editor and in the preview, after the sanitizer has already
+ * seen it as text. Encoding it once more here cancels that decoding out.
+ *
+ * @param mixed $value Stored value.
+ * @return string
+ */
+function ccsm_html_for_js( $value ) {
+	return htmlspecialchars( (string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8' );
 }
 
 /**
